@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>RAIN SURVIVAL: HEAVY RAIN EVENT</title>
+    <style>
+        body { margin: 0; background: #050505; color: #fff; font-family: 'Courier New', monospace; overflow: hidden; }
+        canvas { display: block; cursor: none; }
+        #ui { position: absolute; top: 10px; left: 10px; pointer-events: none; }
+        #overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.9); }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        SURVIVAL TIME: <span id="score">0.0</span>s<br>
+        CURRENT LEVEL: <span id="level">1</span>
+        <div id="event" style="color: #ff0000; font-weight: bold; margin-top: 5px;"></div>
+    </div>
+    <div id="overlay">
+        <h1 style="color:#aaa; font-size: 40px;">RAIN SURVIVAL</h1>
+        <p>突発的な豪雨に備えよ。<br>Press [ENTER] to START</p>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+
+let startTime = 0, isGameOver = true, shield = 0, isHeavyRain = false;
+let player = { x: 0, y: 0 };
+let drops = [], effects = [];
+
+window.addEventListener('mousemove', e => { player.x = e.clientX; player.y = e.clientY; });
+window.addEventListener('keydown', e => { 
+    if(isGameOver && e.key === 'Enter') { 
+        drops = []; effects = []; shield = 0; isHeavyRain = false;
+        isGameOver = false; 
+        document.getElementById('overlay').style.display = 'none'; 
+        startTime = Date.now(); 
+        animate();
+    }
+});
+
+function animate() {
+    if(isGameOver) return;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0,0,canvas.width, canvas.height);
+    
+    let elapsed = (Date.now() - startTime) / 1000;
+    let level = Math.floor(1 + (elapsed / 15));
+    let lvMultiplier = 1 + (elapsed / 45); 
+    
+    // 豪雨イベント発生判定（レベルに応じて確率上昇）
+    if (!isHeavyRain && Math.random() < (0.0001 + level * 0.0001)) {
+        isHeavyRain = true;
+        document.getElementById('event').innerText = "!!! HEAVY RAIN !!!";
+        setTimeout(() => { isHeavyRain = false; document.getElementById('event').innerText = ""; }, 3000);
+    }
+
+    document.getElementById('score').innerText = elapsed.toFixed(1);
+    document.getElementById('level').innerText = level;
+
+    // シールドオーラ
+    if (shield > 0) {
+        const colors = {1: '#00aaff', 2: '#aa00ff', 3: '#ff0000'};
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, 15, 0, Math.PI * 2);
+        ctx.strokeStyle = colors[shield];
+        ctx.lineWidth = 3;
+        ctx.stroke();
+    }
+
+    // エフェクト
+    effects.forEach((e, i) => {
+        e.r += 5; e.a -= 0.05;
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255,255,255,${e.a})`;
+        ctx.stroke();
+        if(e.a <= 0) effects.splice(i, 1);
+    });
+
+    ctx.fillStyle = '#fff'; ctx.fillRect(player.x-3, player.y-3, 6, 6);
+
+    // 雨の生成（イベント中は発生頻度を5倍にする）
+    let spawnRate = (0.05 + (elapsed / 1000)) * (isHeavyRain ? 5 : 1);
+    if(Math.random() < spawnRate) {
+        let isShield = Math.random() < 0.05;
+        let isTracking = level >= 3 && Math.random() < (0.01 + (level - 3) * 0.005);
+        
+        drops.push({ 
+            x: Math.random() * canvas.width, y: -20, 
+            speed: (1.5 + Math.random() * 5) * lvMultiplier,
+            size: isShield ? 12 : (2 + Math.random() * 20),
+            type: isShield ? 'shield' : (isTracking ? 'tracking' : 'enemy'),
+            vx: 0 
+        });
+    }
+
+    drops.forEach((d, i) => {
+        if(d.type === 'tracking') {
+            // 初期追尾性はかなり低く設定
+            let trackingForce = 0.0001 + (level - 3) * 0.0008;
+            d.vx += (player.x - d.x) * trackingForce;
+            d.x += d.vx;
+        }
+        
+        d.y += d.speed;
+        
+        ctx.fillStyle = d.type === 'shield' ? '#ffffff' : (d.type === 'tracking' ? '#4b0082' : '#00aaff');
+        ctx.fillRect(d.x, d.y, d.size/3, d.size*2);
+        
+        if(Math.hypot(d.x - player.x, d.y - player.y) < d.size) {
+            if(d.type === 'shield') {
+                if(shield < 3) shield++;
+                drops.splice(i, 1);
+            } else {
+                if(shield > 0) {
+                    effects.push({x: player.x, y: player.y, r: 0, a: 1});
+                    shield--;
+                    drops = []; 
+                } else {
+                    isGameOver = true;
+                }
+            }
+        }
+        if(d.y > canvas.height) drops.splice(i, 1);
+    });
+
+    if(isGameOver) document.getElementById('overlay').style.display = 'flex';
+    else requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
